@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Word Search Puzzle</title>
+<style>
+  * { box-sizing: border-box; -webkit-user-select: none; user-select: none; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #1e3c72, #2a5298);
+    font-family: 'Segoe UI', Tahoma, sans-serif;
+    color: #fff;
+    padding: 20px;
+  }
+  h1 { margin: 0 0 15px; font-size: 26px; letter-spacing: 2px; text-transform: uppercase; }
+  .game { display: flex; flex-wrap: wrap; gap: 30px; justify-content: center; align-items: flex-start; }
+  #grid {
+    display: grid;
+    grid-template-columns: repeat(12, 38px);
+    grid-template-rows: repeat(12, 38px);
+    gap: 4px;
+    background: rgba(255,255,255,0.1);
+    padding: 10px;
+    border-radius: 12px;
+    touch-action: none;
+  }
+  .cell {
+    width: 38px; height: 38px;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,0.9);
+    color: #1e3c72;
+    font-weight: 700;
+    font-size: 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background .15s, color .15s, transform .1s;
+  }
+  .cell:hover { background: #fff; }
+  .cell.selecting { background: #ffd54f; color: #333; transform: scale(1.05); }
+  .cell.found { background: #4caf50; color: #fff; }
+  #words {
+    background: rgba(255,255,255,0.12);
+    padding: 18px 24px;
+    border-radius: 12px;
+    min-width: 220px;
+  }
+  #words h2 { margin: 0 0 12px; font-size: 18px; letter-spacing: 1px; }
+  #words ul { list-style: none; padding: 0; margin: 0; }
+  #words li {
+    padding: 5px 0;
+    font-size: 17px;
+    letter-spacing: 1px;
+    transition: color .3s;
+  }
+  #words li.found { color: #4caf50; text-decoration: line-through; }
+  #status { margin-top: 15px; font-size: 18px; height: 24px; color: #ffd54f; }
+  #reset {
+    margin-top: 15px;
+    padding: 8px 22px;
+    border: none; border-radius: 8px;
+    background: #ffd54f; color: #1e3c72;
+    font-weight: 700; font-size: 15px;
+    cursor: pointer;
+  }
+  #reset:hover { background: #ffca28; }
+  @media (max-width: 560px) {
+    #grid { grid-template-columns: repeat(12, 26px); grid-template-rows: repeat(12, 26px); gap: 3px; }
+    .cell { width: 26px; height: 26px; font-size: 13px; border-radius: 4px; }
+  }
+</style>
+</head>
+<body>
+
+<h1>Word Search</h1>
+
+<div class="game">
+  <div id="grid"></div>
+  <div id="words">
+    <h2>Find these words:</h2>
+    <ul id="wordList"></ul>
+  </div>
+</div>
+
+<div id="status"></div>
+<button id="reset">New Game</button>
+
+<script>
+const ROWS = 12, COLS = 12;
+const RAW_GRID = [
+  "DDOEBFMQJGEF",
+  "ILRLISOLATED",
+  "NZIPTNIIRXOE",
+  "SBGIHGPSEDBD",
+  "POICGKTSOOBR",
+  "IHNNOVERRUNA",
+  "RSAIEPGVVUSW",
+  "AILROETVAXOA",
+  "TLHPEYUAWFWO",
+  "IYVERUTPLUCS",
+  "OTYRACMBJIRT",
+  "NSNKWEIVERYV"
+];
+const WORDS = [
+  "AWARD","BOOST","INSPIRATION","ISOLATED","ORIGINAL",
+  "OVERRUN","PRINCIPLE","REVIEW","SCULPTURE","STYLISH"
+];
+
+const grid = RAW_GRID.map(r => r.split(""));
+const gridEl = document.getElementById("grid");
+const wordListEl = document.getElementById("wordList");
+const statusEl = document.getElementById("status");
+
+let cells = [];
+let selecting = false;
+let startCell = null;
+let currentPath = [];
+let foundWords = new Set();
+let foundCells = new Set();
+
+function buildGrid() {
+  gridEl.innerHTML = "";
+  cells = [];
+  for (let r = 0; r < ROWS; r++) {
+    cells[r] = [];
+    for (let c = 0; c < COLS; c++) {
+      const d = document.createElement("div");
+      d.className = "cell";
+      d.textContent = grid[r][c];
+      d.dataset.r = r;
+      d.dataset.c = c;
+      gridEl.appendChild(d);
+      cells[r][c] = d;
+    }
+  }
+}
+
+function buildWordList() {
+  wordListEl.innerHTML = "";
+  WORDS.forEach(w => {
+    const li = document.createElement("li");
+    li.textContent = w;
+    li.dataset.word = w;
+    wordListEl.appendChild(li);
+  });
+}
+
+function getPathBetween(a, b) {
+  const dr = b.r - a.r, dc = b.c - a.c;
+  const steps = Math.max(Math.abs(dr), Math.abs(dc));
+  if (steps === 0) return [a];
+  // valid line: horizontal, vertical or 45° diagonal
+  if (dr !== 0 && dc !== 0 && Math.abs(dr) !== Math.abs(dc)) return null;
+  const sr = Math.sign(dr), sc = Math.sign(dc);
+  const path = [];
+  for (let i = 0; i <= steps; i++) {
+    const r = a.r + sr * i, c = a.c + sc * i;
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return null;
+    path.push({ r, c });
+  }
+  return path;
+}
+
+function pathToString(path) {
+  return path.map(p => grid[p.r][p.c]).join("");
+}
+
+function clearSelection() {
+  currentPath.forEach(p => cells[p.r][p.c].classList.remove("selecting"));
+  currentPath = [];
+}
+
+function highlightPath(path, cls) {
+  path.forEach(p => cells[p.r][p.c].classList.add(cls));
+}
+
+function initEvents() {
+  const gridRect = () => gridEl.getBoundingClientRect();
+
+  function cellFromPoint(x, y) {
+    const el = document.elementFromPoint(x, y);
+    if (el && el.classList.contains("cell")) {
+      return { r: +el.dataset.r, c: +el.dataset.c };
+    }
+    return null;
+  }
+
+  function startSelection(x, y) {
+    const cell = cellFromPoint(x, y);
+    if (!cell) return;
+    selecting = true;
+    startCell = cell;
+    clearSelection();
+    currentPath = [cell];
+    cells[cell.r][cell.c].classList.add("selecting");
+  }
+
+  function moveSelection(x, y) {
+    if (!selecting || !startCell) return;
+    const cell = cellFromPoint(x, y);
+    if (!cell) return;
+    const last = currentPath[currentPath.length - 1];
+    if (last && last.r === cell.r && last.c === cell.c) return;
+    const path = getPathBetween(startCell, cell);
+    if (!path) return; // invalid direction — keep old path
+    clearSelection();
+    currentPath = path;
+    highlightPath(currentPath, "selecting");
+  }
+
+  function endSelection() {
+    if (!selecting) return;
+    selecting = false;
+    const str = pathToString(currentPath);
+    const rev = str.split("").reverse().join("");
+    let matched = null;
+    for (const w of WORDS) {
+      if (!foundWords.has(w) && (str === w || rev === w)) { matched = w; break; }
+    }
+    if (matched) {
+      foundWords.add(matched);
+      currentPath.forEach(p => foundCells.add(p.r + "," + p.c));
+      currentPath.forEach(p => cells[p.r][p.c].classList.remove("selecting"));
+      currentPath.forEach(p => cells[p.r][p.c].classList.add("found"));
+      const li = wordListEl.querySelector(`li[data-word="${matched}"]`);
+      if (li) li.classList.add("found");
+      updateStatus();
+    } else {
+      clearSelection();
+    }
+    startCell = null;
+  }
+
+  // Mouse events
+  gridEl.addEventListener("mousedown", e => {
+    e.preventDefault();
+    startSelection(e.clientX, e.clientY);
+  });
+  document.addEventListener("mousemove", e => {
+    if (selecting) moveSelection(e.clientX, e.clientY);
+  });
+  document.addEventListener("mouseup", endSelection);
+
+  // Touch events
+  gridEl.addEventListener("touchstart", e => {
+    e.preventDefault();
+    const t = e.touches[0];
+    startSelection(t.clientX, t.clientY);
+  }, { passive: false });
+  document.addEventListener("touchmove", e => {
+    if (!selecting) return;
+    e.preventDefault();
+    const t = e.touches[0];
+    moveSelection(t.clientX, t.clientY);
+  }, { passive: false });
+  document.addEventListener("touchend", e => {
+    endSelection();
+  });
+}
+
+function updateStatus() {
+  if (foundWords.size === WORDS.length) {
+    statusEl.textContent = "🎉 All words found!";
+  } else {
+    statusEl.textContent = `Found ${foundWords.size} / ${WORDS.length}`;
+  }
+}
+
+function resetGame() {
+  foundWords.clear();
+  foundCells.clear();
+  currentPath = [];
+  selecting = false;
+  startCell = null;
+  buildGrid();
+  buildWordList();
+  statusEl.textContent = "";
+  updateStatus();
+}
+
+buildGrid();
+buildWordList();
+initEvents();
+updateStatus();
+
+document.getElementById("reset").addEventListener("click", resetGame);
+</script>
+</body>
+</html>
